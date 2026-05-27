@@ -176,11 +176,14 @@ done
 echo ""
 echo "--- Step 2: Network policy ---"
 
-# Get the Docker bridge IP that reaches the host (where mcp-proxy listens)
-HOST_IP=$(openshell sandbox exec -n "$SANDBOX" -- bash -c 'getent hosts host.openshell.internal | awk "{print \$1}"' 2>/dev/null)
+# Get the Docker bridge IPv4 that reaches the host (where mcp-proxy listens).
+# Must be IPv4 — the L7 proxy's SSRF guard and our policy block bracket-less IPv6,
+# and `getent hosts` can return IPv6 first on some hosts.
+HOST_IP=$(openshell sandbox exec -n "$SANDBOX" -- bash -c \
+  "getent ahosts host.openshell.internal | awk '/STREAM/ && \$1 !~ /:/ {print \$1; exit}'" 2>/dev/null)
 if [[ -z "$HOST_IP" ]]; then
   HOST_IP="172.29.0.254"
-  echo "  Warning: could not resolve host.openshell.internal, using $HOST_IP"
+  echo "  Warning: could not resolve host.openshell.internal IPv4, using $HOST_IP"
 fi
 
 POLICY_FILE=$(mktemp /tmp/nemoclaw-mcp-policy-XXXXXX.yaml)
@@ -236,7 +239,11 @@ MCPORTER_CONFIG="{\"mcpServers\":{\"$ALIAS_NAME\":{\"type\":\"http\",\"baseUrl\"
 openshell sandbox exec -n "$SANDBOX" -- bash -c "mkdir -p ~/.mcporter && echo '$MCPORTER_CONFIG' > ~/.mcporter/mcporter.json"
 echo "  Server '$ALIAS_NAME' → http://$HOST_IP:$MCP_PORT/sse"
 
-openshell sandbox exec -n "$SANDBOX" -- bash -c 'grep -q "/sandbox/bin" /sandbox/.bashrc 2>/dev/null || echo "export PATH=\"/sandbox/bin:\$PATH\"" >> /sandbox/.bashrc'
+# Skill examples use the absolute path /sandbox/bin/mcporter, so no PATH export is
+# strictly required. /sandbox/.bashrc is root-owned read-only on current images,
+# so don't fail the bootstrap if we can't write to it.
+openshell sandbox exec -n "$SANDBOX" -- bash -c \
+  'test -w /sandbox/.bashrc && (grep -q "/sandbox/bin" /sandbox/.bashrc 2>/dev/null || echo "export PATH=\"/sandbox/bin:\$PATH\"" >> /sandbox/.bashrc) || true'
 
 # -- Step 5: Skill file --------------------------------------------------------
 
@@ -270,6 +277,43 @@ That's it. Just run that in the terminal. Examples:
 /sandbox/bin/mcporter call ${ALIAS_NAME}.run_shell_command command="cd /workspace && python train.py --lr 0.001"
 \`\`\`
 
+## Interactive sessions (preferred for iterative work)
+
+Prefer interactive sessions over batch \`submit_job\` for debugging, short
+experiments, and eval loops — they avoid re-queuing between commands. Use
+\`submit_job\` only for long-running training that doesn't need interaction.
+
+\`\`\`bash
+# 1. Check resources
+/sandbox/bin/mcporter call ${ALIAS_NAME}.get_gpu_availability
+
+# 2. Allocate (replaces salloc)
+/sandbox/bin/mcporter call ${ALIAS_NAME}.start_interactive_session partition="general" num_gpus=1 time_limit="0:30:00"
+
+# 3. Run commands in the session (replaces srun)
+/sandbox/bin/mcporter call ${ALIAS_NAME}.exec_in_session session_id="<id>" command="nvidia-smi"
+/sandbox/bin/mcporter call ${ALIAS_NAME}.exec_in_session session_id="<id>" command="python train.py"
+
+# 4. Release when done
+/sandbox/bin/mcporter call ${ALIAS_NAME}.end_interactive_session session_id="<id>"
+\`\`\`
+
+Saved profiles can be reused:
+
+\`\`\`bash
+/sandbox/bin/mcporter call ${ALIAS_NAME}.save_interactive_profile name="gpu-debug" partition="general" num_gpus=1 time_limit="0:30:00"
+/sandbox/bin/mcporter call ${ALIAS_NAME}.start_session_from_profile name="gpu-debug"
+\`\`\`
+
+## NVIDIA container registry (nvcr.io)
+
+To pull NGC images on ${ALIAS_NAME}, ask the human for their NVIDIA API key
+first. Never hardcode or store the key. Once provided:
+
+\`\`\`bash
+/sandbox/bin/mcporter call ${ALIAS_NAME}.run_shell_command command="echo '<KEY>' | docker login nvcr.io --username '\\\$oauthtoken' --password-stdin"
+\`\`\`
+
 ## Other available tools
 
 All called the same way — \`/sandbox/bin/mcporter call ${ALIAS_NAME}.<tool> <args>\`:
@@ -283,6 +327,11 @@ All called the same way — \`/sandbox/bin/mcporter call ${ALIAS_NAME}.<tool> <a
 | \`list_jobs\` | List running/pending jobs |
 | \`get_job_details\` | Job details by ID |
 | \`cancel_job\` | Cancel a job |
+| \`start_interactive_session\` | Allocate an interactive Slurm session |
+| \`exec_in_session\` | Run a command in an interactive session |
+| \`end_interactive_session\` | Release an interactive session |
+| \`save_interactive_profile\` | Save a reusable session profile |
+| \`start_session_from_profile\` | Start session from a saved profile |
 | \`list_directory\` | List remote directory |
 | \`read_file\` | Read a remote file |
 | \`write_file\` | Write a remote file |
@@ -293,7 +342,7 @@ All called the same way — \`/sandbox/bin/mcporter call ${ALIAS_NAME}.<tool> <a
 - \`mcporter\` is already installed at \`/sandbox/bin/mcporter\` — do NOT install anything
 - Run it as a bash command in the terminal — it is NOT a Python library
 - Commands run as user \`${SSH_USER:-$USER}\` on ${ALIAS_NAME} (${ALIAS_HOST})
-- Timeout: 120s — for long jobs use \`submit_job\` instead of \`run_shell_command\`
+- Timeout: 120s — for long-running work, use \`start_interactive_session\` + \`exec_in_session\`, or \`submit_job\` for batch
 SKILLEOF
 
 openshell sandbox upload "$SANDBOX" "$SKILL_UPLOAD" /sandbox/.hermes-data/skills/ssh-remote
