@@ -206,3 +206,9 @@ PostgreSQL with three roles enforced at the database level via Row Level Securit
 Authentication is Telegram-native: the `TelegramAuth` table maps Telegram user IDs to employee records. No passwords are passed through the agent.
 
 Pre-built views available for common queries: `InventoryAvailable`, `LowStockAlerts`, `Customer360`, `SalesPerformanceByStore`, `TopProductsByRevenue`, `ActivePromotions`.
+
+
+## Credits
+
+- [Paula Serna](https://github.com/paulaserna16)
+- [Sergio Donis](https://github.com/sdonis)
