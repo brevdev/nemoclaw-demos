@@ -209,6 +209,7 @@ Pre-built views available for common queries: `InventoryAvailable`, `LowStockAle
 
 
 ## Credits
+This contribution was done by the HPE AI Services members: 
 
-- [Paula Serna](https://github.com/paulaserna16)
-- [Sergio Donis](https://github.com/sdonis)
+- [Paula Serna](https://github.com/paulaserna16). HPE AI & Data Technical Consultant. 
+- [Sergio Donis](https://github.com/sdonis). HPE AI & Data Technical Consultant. 
