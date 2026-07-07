@@ -18,6 +18,7 @@ A repository of guides with examples you can take after a successful [hello-worl
 | [**nasa-apod-demo**](nasa-apod-demo/nasa-apod-guide.md) | NASA Astronomy Picture of the Day |
 | [**healthcare-monitor-demo**](healthcare-monitor-demo/README.md) | Healthcare care-backlog monitoring demo with multi-agent routing, triage, capacity planning, payer audit, and policy-controlled sandbox setup. |
 | [**hermes-omni-demo**](hermes-omni-demo/hermes-omni-guide.md) | Zero-to-hero cookbook for a multimodal agent: Hermes + Nemotron 3 Nano Omni + NemoClaw policy. Video (short + chunked long), audio, PDF, image, and Wikipedia lookups behind a deny-by-default L7 proxy — plus an optional React + FastAPI web UI for live demos. No GPU required. |
+| [**toolbelt-shared-brain-demo**](toolbelt-shared-brain-demo/toolbelt-shared-brain-guide.md) | Multi-agent team (main + watch/exposure/comms) collaborating through a persistent shared Toolbelt namespace (SQL, geo, knowledge graph, timeline) instead of spawn-and-return, behind a deny-by-default OpenShell egress policy. Real public data (NWS alerts, US Census blocks, US building footprints). No GPU required. |
 
 ## Official Resources
 
