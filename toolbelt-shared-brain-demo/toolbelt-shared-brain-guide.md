@@ -109,6 +109,11 @@ cp .env.example .env          # set NEMOCLAW_PROVIDER / NEMOCLAW_MODEL / NEMOCLA
    the `mcp.servers.toolbelt` entry and the skill.
 4. Applies `policy/policy.yaml` (egress allowlist) and recovers the gateway.
 
+By default the shared brain is the token's default namespace. To target a specific one, set
+`TOOLBELT_NAMESPACE` in `.env` to a namespace id (used as-is) or a name (resolved, and created if it
+doesn't exist yet). The agents pass this id explicitly on every tool call, so it fully determines which
+namespace they read and write.
+
 ## Run
 
 Interactive, with `main` spawning the specialists:
