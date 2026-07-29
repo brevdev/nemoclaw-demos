@@ -106,6 +106,76 @@ The agent uses **OpenClaw skills** (not MCP): `skills/flight-tracking/SKILL.md` 
 
 ---
 
+## Live-aircraft data source (choosing a feed)
+
+You can switch feeds two ways: **live, from the console UI** (no reinstall), or as the **install-time default**.
+
+**In the console (per viewer):** open the **Layers** panel — under the **Live aircraft** toggle there's a **Data feed** selector with a short note of what that feed supports (live tracking/trails always work; only OpenSky adds *pre-built* history, and only from a non-cloud host). Pick `Community · auto`, a single vendor, or `OpenSky`. The choice is remembered per browser and takes effect on the next poll. Under the hood the UI passes `?provider=…` to `/api/flights`, the sandbox forwards it to the proxy, and `GET /api/sources` supplies the option list + capability notes.
+
+**From chat (drives the map + the agent's own analysis):** the flight-tracking skill is provider-aware — just ask the OpenClaw/Nemoclaw agent to *"switch the live feed to airplanes.live"* (or `adsb.fi` / `adsb.lol` / `opensky` / `community`). It calls `POST /api/map/source`, which flips the feed for **both** the operator's map (all connected browsers update their selector + note) **and** every server-side read the agent uses (`/api/flights`, `/api/analyze`, `/api/flights/find`, `/api/map/track`) — so what the agent reasons about always matches what you see. The skill also knows the capability differences: on the default community feed it won't claim OpenSky-confirmed origins or offer pre-built per-aircraft history, and it falls back to the callsign route lookup (`/api/route`) for origin → destination.
+
+**At install time (default for everyone):** the host proxy (`opensky-proxy.py`) sources live aircraft from OpenSky **or** from free community ADS-B aggregators, selected with a single env var, `FLIGHT_ADSB_SOURCE`:
+
+| `FLIGHT_ADSB_SOURCE` | What it does |
+|---|---|
+| `community` (default) | Community aggregators with automatic fallback across `adsb.fi` → `airplanes.live` → `adsb.lol`. First to respond wins. |
+| `adsb.fi` / `airplanes.live` / `adsb.lol` | Pin to that **one** vendor (no fallback). |
+| `opensky` | Legacy OpenSky OAuth2 passthrough (needs credentials). |
+
+> **Why the default is `community`, not `opensky`:** OpenSky blackholes datacenter/cloud IP ranges (AWS/GCP/Azure). From a Brev/cloud VM, `opensky-network.org` is unreachable (the SYN is dropped inside OpenSky's network — confirmed via TCP traceroute), so planes never load. The community feeds have no such block and need no credentials, so they work out of the box on cloud VMs. Use `opensky` only on a non-cloud host whose egress OpenSky still accepts.
+
+> **"But I have OpenSky credentials — why am I still blocked?"** Because the block is at the **TCP layer, applied to your source IP *before* any TLS handshake or HTTP request.** The connection never opens, so OpenSky never sees your `Authorization` header — authentication can't lift an IP block it never gets the chance to evaluate. Both `opensky-network.org` and `auth.opensky-network.org` (the token endpoint) are unreachable from cloud ranges. Credentials only raise your *rate limit* once you can reach the API; they don't change *whether* you can reach it. (Confirmed from this GCP box: `curl https://opensky-network.org/...` and the OAuth2 token mint both hang and time out.)
+>
+> **If you genuinely need OpenSky data from a cloud VM**, route just OpenSky's outbound calls through a **non-datacenter hop** with `OPENSKY_EGRESS_PROXY` (the community feeds keep going out directly — no reason to tunnel them):
+>
+> ```bash
+> # A) SOCKS proxy over SSH to any non-cloud box you can log into
+> #    (your laptop, a home server). Needs PySocks on the host:
+> ssh -fN -D 1080 you@home-box                 # opens a local SOCKS5 proxy
+> pip install PySocks
+> OPENSKY_EGRESS_PROXY=socks5h://127.0.0.1:1080 \
+>   FLIGHT_ADSB_SOURCE=opensky ./install.sh <sandbox-name>
+>
+> # B) An HTTP forward proxy (Squid / tinyproxy / Cloudflare WARP in proxy
+> #    mode) — no extra Python deps needed:
+> OPENSKY_EGRESS_PROXY=http://127.0.0.1:8080 \
+>   FLIGHT_ADSB_SOURCE=opensky ./install.sh <sandbox-name>
+> ```
+>
+> The credentials still live only on the host (`~/.nemoclaw/credentials.json`); the sandbox is unchanged. Verify with `curl -s http://127.0.0.1:9202/ | python3 -m json.tool` — `egress_proxy` shows the active hop. A **Tailscale exit node** on a residential machine is the alternative (it reroutes the whole host's egress, so no `OPENSKY_EGRESS_PROXY` is needed). For most hackathon use, the `community` default is simpler and works with zero setup.
+
+Set it at install time, e.g.:
+
+```bash
+FLIGHT_ADSB_SOURCE=airplanes.live ./install.sh <sandbox-name>   # pin one vendor
+FLIGHT_ADSB_SOURCE=opensky        ./install.sh <sandbox-name>   # non-cloud hosts
+```
+
+Optional companions: `FLIGHT_ADSB_PROVIDERS` (comma list to reorder/limit the `community` fallback) and `FLIGHT_ADSB_MAX_NM` (max query radius, default 250 nm — the aggregators are radius-based, so very zoomed-out views are covered as a 250 nm circle around the viewport centre).
+
+Check what's live at any time — `GET /` on the proxy reports the mode, active providers, and capabilities:
+
+```bash
+curl -s http://127.0.0.1:9202/ | python3 -m json.tool
+```
+
+### What each feed supports
+
+| Capability | OpenSky | Community (adsb.fi / airplanes.live / adsb.lol) |
+|---|---|---|
+| Live positions (lat/lon, alt, speed, heading, v-rate, squawk) | ✅ | ✅ |
+| **Live tracking / follow a plane** (icon moves, camera follows) | ✅ | ✅ |
+| **Live trail** (drawn as you watch — client accumulates each poll) | ✅ | ✅ |
+| **Pre-built track history** (backfill of where a plane flew *before* you opened it) | ✅ | ❌ (no per-aircraft historical-track API) |
+| Origin → destination in the detail drawer | ✅ (icao24 flight history) | ✅ via callsign route lookup (`adsbdb`), ❌ the icao24 path |
+| Aircraft registry (registration, type, operator, photo) | n/a (uses `adsbdb`/`hexdb`) | ✅ (unchanged — `adsbdb`/`hexdb`, independent of the source) |
+| Needs credentials | ✅ OAuth2 | ❌ none |
+| Works from a cloud/VM IP | ❌ (blocks cloud ranges) | ✅ |
+
+**So does losing OpenSky history stop you from tracking flights? No.** You can still fully track any flight live — the plane renders, moves, you can select/follow/highlight it, colour by altitude/phase/squawk, and a trail builds up in real time as the app polls. The only things the community feeds don't provide are: (1) the *pre-built* track showing where a plane had already been before you started watching, and (2) OpenSky's icao24-keyed origin/destination — and even origin/destination is still filled in from the callsign route lookup (`adsbdb`). Registry/photo enrichment is unaffected because it never used OpenSky.
+
+---
+
 ## Usage Examples
 
 ### Map prompts (agent)
@@ -142,6 +212,9 @@ Wire Telegram through NemoClaw as usual. The same `flight-tracking` skill drives
 | `localhost:18890` refused (laptop) | Run `brev port-forward … --port 18890:18890` and keep it open |
 | Empty response on 18890 (VM) | `systemctl --user restart flight-tunnel.service`; restart app: `ssh openshell-<sandbox> 'cd /sandbox/.openclaw-data/flight-tracking && nohup ./start.sh >> server.log 2>&1 &'` |
 | No aircraft / rate limited | Ensure `opensky-proxy.py` is running on the host; check `/api/health` for `opensky_auth: "host-proxy"` |
+| No planes on `opensky` feed from a cloud VM | Expected — OpenSky blocks cloud IPs at the TCP layer, *before* auth, so credentials don't help. Either stay on `community` (default, works everywhere) or set `OPENSKY_EGRESS_PROXY` to a non-datacenter hop (see "Live-aircraft data source"). |
+| Chat sits on "Agent working…" a long time | Normal for multi-tool turns — openclaw's CLI has no token-stream mode, so the final reply lands in one shot. The bubble now shows a **live elapsed counter** and a **step trail** ("Centering the map… → Analysing traffic around IAD…") so you can see it's progressing. Toggle **Show tool calls** in the chat header for the raw curl trace. |
+| Agent's tool calls all `403 policy_denied` / turn takes ~60s then fails | The sandbox exports `http_proxy=…:3128` but the agent's exec env doesn't list `127.0.0.1` in `no_proxy`, so `curl` routes **loopback** through the egress proxy, which denies it. The `flight-tracking` skill recipes + `fly` CLI now pass `--noproxy 127.0.0.1` on every call so loopback bypasses the proxy. If you hand-run a curl against the app, add `--noproxy 127.0.0.1` too. (Re-run `./install.sh` to pick up the patched skill.) |
 | NAS / METAR layer fails | Start `faa-proxy.py` on host :9203; re-run `./install.sh` |
 | Agent says map updated but UI unchanged | Open `http://localhost:18890` first; check `delivered` in tool response |
 | Chat panel hangs / says "openclaw binary not found" | `./install.sh --status` to see what's missing; usually means the sandbox image lost `/usr/local/bin/openclaw` — re-run `nemoclaw onboard` |

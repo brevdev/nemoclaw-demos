@@ -1,6 +1,6 @@
 ---
 name: flight-tracking
-description: "Live aircraft tracking, airport lookup, and interactive map control for the FlightOps map UI at http://127.0.0.1:18890. Use whenever the user asks about live air traffic, what is flying near an airport, inbound patterns, unusual squawks, METAR weather, NAS status / ground stops, ARTCC boundaries, OR wants the map driven (fly to an airport, draw arcs, highlight/track a flight, RECOLOUR planes, toggle a layer, filter by phase or squawk, switch to 3D, change METAR colour mode). EXEC-READY COPY-PASTE RECIPES — pick the one matching user intent and run it verbatim, substituting the airport / mode / flight token. The exact JSON body matters: each endpoint has a different field name, do NOT guess. (A) 'go to <X> and analyse [traffic]' → run TWO calls: `curl -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"target\":\"<X>\",\"zoom\":9}' 'http://127.0.0.1:18890/api/map/goto'` then `curl -fsS --max-time 60 'http://127.0.0.1:18890/api/analyze?airport=<X>&radius_km=80'`. NOTE: goto's field is `target`, NOT `airport`. (B) 'show arcs into <X>' → ONE call: `curl -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"airport\":\"<X>\",\"radius_km\":80}' 'http://127.0.0.1:18890/api/map/arcs'`. NOTE: arcs' field IS `airport` (different from goto). (C) 'recolour planes by <altitude|vrate|squawk|phase>' → ONE call: `curl -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"mode\":\"<altitude|vrate|squawk|phase>\"}' 'http://127.0.0.1:18890/api/map/color'`. (D) 'find <plane matching X> and track it' → TWO calls: `curl -fsS --max-time 60 'http://127.0.0.1:18890/api/flights/find?departing=<X>&limit=5'` then pick the first id and `curl -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"flight\":\"<id>\",\"zoom\":10}' 'http://127.0.0.1:18890/api/map/track'`. (E) 'toggle layer <L> on/off' → `curl -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"layer\":\"<L>\",\"visible\":true}' 'http://127.0.0.1:18890/api/map/layer'` (layer ∈ flights|airports|arcs|trails|paths|weather|sua|classes|tfrs|runways|taxiways|obstacles|ats|metar|nas|artcc|navaids). (F) 'is <airport> delayed / GDP / ground stop?' → `curl -fsS --max-time 60 'http://127.0.0.1:18890/api/nas/airport/<X>'`. (G) 'weather at <X> / METAR' → `curl -fsS --max-time 60 'http://127.0.0.1:18890/api/weather/metar?bbox=-77,38,-76,39'`. (H) 'what is <airport>' → `curl -fsS --max-time 60 'http://127.0.0.1:18890/api/airport/<X>'`. ANTI-PATTERNS — DO NOT: exec a bare URL without `curl` (bash will run it as a command); omit `--max-time 60`; use GET on a /api/map/* endpoint (they are POST-only — GET returns 405); guess JSON field names — every endpoint above lists its exact body inline; read files under /sandbox/.openclaw/skills/ (this frontmatter has everything); call gog/gmail/planet/wakeup or any OTHER skill (stay in flight-tracking); curl upstream OpenSky/FAA/AWC hosts directly (firewalled, Tier-1 host proxies handle them). HARD RULES: (1) ANY map change REQUIRES the matching POST FIRST, BEFORE describing the result. (2) Aircraft colour modes are EXACTLY four: phase | altitude | vrate | squawk (aliases 'elevation', 'flight level', 'rate of climb', 'emergency' accepted). Do NOT invent palettes. (3) Every /api/map/* response has `delivered` = browser tabs reached. If delivered >= 1 just confirm the change in ONE sentence and STOP — do NOT add 'if you don't see the change open the UI' or any other 'just in case' hedge. If delivered:0 say 'I issued the command but no map UI is connected; open http://127.0.0.1:18890 first' — do NOT claim the map updated. (4) If a call returns 405 or 422 you used the wrong method/body — re-read the recipe above and retry ONCE. If it still fails, say 'service unavailable' and stop — do NOT pivot to a different skill. (5) Inference is slow; complete in the FEWEST tool calls possible. The recipes above already give you the minimum."
+description: "FlightOps live-aircraft + airport + interactive-map control at http://127.0.0.1:18890. Use for live traffic near an airport, inbound patterns, squawks, METAR, NAS/ground-stops, ARTCC, OR driving the map (fly, arcs, track/highlight, recolour, toggle layer, filter, 3D, METAR colour, switch feed). EXEC-READY RECIPES — run verbatim, substitute the token; field names differ per endpoint, do NOT guess. (A) 'go to <X> and analyse [traffic]' → ONE call: `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"target\":\"<X>\",\"zoom\":9,\"radius_km\":80}' 'http://127.0.0.1:18890/api/map/goto-analyze'` — flies the map AND returns the traffic summary in a single shot (field is `target`, NOT `airport`). Read `.analysis` from the JSON for the summary. (B) 'show arcs into <X>' → ONE call: `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"airport\":\"<X>\",\"radius_km\":80}' 'http://127.0.0.1:18890/api/map/arcs'`. NOTE: arcs' field IS `airport` (different from goto). (C) 'recolour planes by <altitude|vrate|squawk|phase>' → ONE call: `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"mode\":\"<altitude|vrate|squawk|phase>\"}' 'http://127.0.0.1:18890/api/map/color'`. (D) 'find <plane matching X> and track it' → TWO calls: `curl --noproxy 127.0.0.1 -fsS --max-time 60 'http://127.0.0.1:18890/api/flights/find?departing=<X>&limit=5'` then pick the first id and `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"flight\":\"<id>\",\"zoom\":10}' 'http://127.0.0.1:18890/api/map/track'`. (E) 'toggle layer <L> on/off' → `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"layer\":\"<L>\",\"visible\":true}' 'http://127.0.0.1:18890/api/map/layer'` (layer ∈ flights|airports|arcs|trails|paths|weather|sua|classes|tfrs|runways|taxiways|obstacles|ats|metar|nas|artcc|navaids). (F) 'is <airport> delayed / GDP / ground stop?' → `curl --noproxy 127.0.0.1 -fsS --max-time 60 'http://127.0.0.1:18890/api/nas/airport/<X>'`. (G) 'weather at <X> / METAR' → `curl --noproxy 127.0.0.1 -fsS --max-time 60 'http://127.0.0.1:18890/api/weather/metar?bbox=-77,38,-76,39'`. (H) 'what is <airport>' → `curl --noproxy 127.0.0.1 -fsS --max-time 60 'http://127.0.0.1:18890/api/airport/<X>'`. (I) 'switch/change the live feed/provider/data source to <community|adsb.fi|airplanes.live|adsb.lol|opensky>' → ONE call: `curl --noproxy 127.0.0.1 -fsS --max-time 60 -X POST -H 'Content-Type: application/json' -d '{\"source\":\"<X>\"}' 'http://127.0.0.1:18890/api/map/source'`. NOTE: field is `source`. This changes the feed for BOTH the operator's map AND your own analysis. List feeds + what each supports with `curl --noproxy 127.0.0.1 -fsS 'http://127.0.0.1:18890/api/sources'`. FEED: default is `community` (live positions/tracking/trails + origin→dest via `/api/route/<callsign>`) with NO pre-built history → `/api/flight/<icao24>` and `/track` return nothing and `route_match` is never `confirmed-opensky` (don't claim an OpenSky-confirmed origin; use `/api/route/<callsign>` + geometry). `opensky` has history but is BLOCKED from cloud/VM IPs (returns no planes here). ANTI-PATTERNS — never: exec a bare URL without `curl`; omit `--max-time 60`; GET a /api/map/* endpoint (POST-only, GET=405); guess JSON field names (each recipe shows the exact body); read /sandbox/.openclaw/skills/ files; call any OTHER skill; curl upstream OpenSky/FAA/AWC hosts (firewalled — the local proxies handle them). RULES: (1) any map change = do the matching POST BEFORE describing it. (2) colour modes are exactly phase|altitude|vrate|squawk (aliases elevation/flight level/rate of climb/emergency); no invented palettes. (3) every /api/map/* returns `delivered`; if ≥1 confirm in ONE sentence and stop (no hedging); if 0 say 'no map UI connected — open http://127.0.0.1:18890'. (4) 405/422 = wrong method/body: re-read the recipe, retry ONCE, else 'service unavailable' and stop. (5) use the FEWEST tool calls."
 ---
 
 # flight-tracking
@@ -110,6 +110,11 @@ GET  /api/route/{callsign}                           # callsign → origin/desti
 ### Write (drives the map for any connected browsers)
 
 ```
+POST /api/map/goto-analyze {"target":"IAD","zoom":9,"radius_km":80}
+# PREFERRED for "go to <X> and analyse": one call flies the map AND
+# returns the traffic analysis together as {ok, delivered, goto, analysis}.
+# Saves a model round-trip vs. goto + /api/analyze. Optional pitch/bearing.
+
 POST /api/map/goto       {"target":"IAD","zoom":9,"pitch":55,"bearing":0}
 # pitch/bearing are optional 3D camera hints. 0° pitch = top-down,
 # 50–60° pitch reads as "looking across the chart" and is the
@@ -196,28 +201,89 @@ POST /api/map/airspace3d   {"enabled":true}
 # Toggle 3D extrusion of airspace polygons + lift planes to their
 # reported altitude. Looks great paired with a 50–60° pitch.
 
+POST /api/map/source     {"source":"community|adsb.fi|airplanes.live|adsb.lol|opensky"}
+# Switch the LIVE AIRCRAFT DATA FEED for the operator's map AND for your
+# own reads (/api/flights, /api/analyze, /api/flights/find, /api/map/track
+# all follow it). Aliases: "auto"/"all" → community. See "Live data feed"
+# section below for what each feed can and can't do. Returns
+# {ok, delivered, current}. delivered=0 just means no browser is open —
+# the server-side feed still changed.
+
 POST /api/map/command    {"type":"...","payload":{...}}      # generic broadcast
 ```
+
+## Live data feed / multiple providers
+
+Live aircraft can come from **OpenSky** or from free **community ADS-B
+aggregators** (`adsb.fi`, `airplanes.live`, `adsb.lol`). The feed is
+selectable — from the map's **Layers → Data feed** dropdown, or by you via
+`POST /api/map/source`. Inspect the options + capabilities any time:
+
+```bash
+curl --noproxy 127.0.0.1 -s http://127.0.0.1:18890/api/sources | python3 -m json.tool
+# → { "current": "community", "sources":[…], "capabilities": {
+#       "community": {live_positions, live_tracking, live_trail,
+#                     prebuilt_history:false, origin_destination:"via callsign",
+#                     needs_credentials:false, works_from_cloud:true},
+#       "opensky":   {…, prebuilt_history:true, needs_credentials:true,
+#                     works_from_cloud:false} } }
+```
+
+**Default = `community`.** Why: OpenSky blackholes datacenter/cloud IP
+ranges, so from this VM `opensky-network.org` is unreachable and planes
+never load. The community feeds have no such block and need no credentials.
+
+### What works on every feed vs OpenSky-only
+
+| Ask | community (default) | opensky |
+|---|---|---|
+| Live positions / `/api/flights` / analyse / find / track | ✅ | ✅ (but blocked on cloud) |
+| Colour, filter, arcs, layers, camera — all `/api/map/*` | ✅ | ✅ |
+| Origin → destination | ✅ via `/api/route/<callsign>` (adsbdb) | ✅ via icao24 history |
+| `/api/flight/<icao24>` + `/api/flight/<icao24>/track` (pre-built history) | ❌ returns no data | ✅ |
+| Aircraft registry/photo `/api/registry/<icao24>` | ✅ (feed-independent) | ✅ |
+
+**Consequences you MUST respect on the default community feed:**
+
+1. **Do not promise OpenSky-confirmed origins.** `route_match` values
+   `confirmed-opensky` / `wrong-airport-opensky` and the `opensky_origin`
+   block only appear when the feed is `opensky`. On community, the best you
+   get is `confirmed` (adsbdb scheduled route) or `geometric-*`. Caption
+   accordingly ("IAD → TPA per adsbdb", or describe the geometry) — never
+   quote an `estDepartureAirport`/takeoff time you didn't receive.
+2. **`/api/flight/<icao24>` and `/api/flight/<icao24>/track` will be empty.**
+   For "where did it come from / where's it going", use
+   `/api/route/<callsign>` (works on every feed). For "where has it been",
+   say the pre-built track isn't available on the current feed — the live
+   trail still accumulates in the browser as you watch. Only offer to
+   switch to OpenSky if the host is NOT a cloud VM.
+3. **Everything else is identical** — live tracking, following a plane,
+   trails, colour/filter/arcs/layers, registry, METAR, NAS, airspace all
+   work unchanged regardless of feed.
+
+If the user explicitly asks to switch feeds, use `POST /api/map/source`.
+If they ask "why don't I see planes on OpenSky?", explain the cloud-IP
+block and switch them back to `community`.
 
 ### Driving the map: a worked example
 
 ```bash
 # user: "show me only the planes squawking emergency near IAD"
-curl -sX POST http://127.0.0.1:18890/api/map/goto \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/goto \
      -d '{"target":"IAD","zoom":7,"pitch":40}' -H 'Content-Type: application/json'
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -d '{"mode":"squawk"}' -H 'Content-Type: application/json'
-curl -sX POST http://127.0.0.1:18890/api/map/filter \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/filter \
      -d '{"mode":"squawk","only":"emergency"}' -H 'Content-Type: application/json'
 # now the chart shows only 7500/7600/7700 traffic, coloured by code,
 # with the camera tilted at 40° so the operator can scan altitudes.
 
 # user: "go back to normal" / "reset filters"
-curl -sX POST http://127.0.0.1:18890/api/map/filter \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/filter \
      -d '{"mode":"squawk","reset":true}' -H 'Content-Type: application/json'
-curl -sX POST http://127.0.0.1:18890/api/map/filter \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/filter \
      -d '{"mode":"phase","reset":true}'  -H 'Content-Type: application/json'
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -d '{"mode":"phase"}' -H 'Content-Type: application/json'
 ```
 
@@ -240,12 +306,15 @@ rather than pretending to have done it.
 ## How to drive a typical request
 
 ```bash
-# user: "go to IAD and analyse the traffic"
-curl -sX POST http://127.0.0.1:18890/api/map/goto \
+# user: "go to IAD and analyse the traffic"  → ALWAYS ONE call (map + analysis)
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/goto-analyze \
      -H 'Content-Type: application/json' \
-     -d '{"target":"IAD","zoom":9}'
-
-curl -s "http://127.0.0.1:18890/api/analyze?airport=IAD&radius_km=80"
+     -d '{"target":"IAD","zoom":9,"radius_km":80}'
+# → {"ok":true,"delivered":N,"goto":{...},"analysis":{...}}
+# Read `.analysis` for the summary. Do NOT split this into a separate
+# /api/map/goto + /api/analyze — that is a slower two-round-trip path.
+# Use standalone /api/map/goto ONLY when the user wants to fly the
+# camera WITHOUT an analysis.
 ```
 
 ### When the user asks for arcs
@@ -258,7 +327,7 @@ broadcasts a goto with the right pose.
 
 ```bash
 # user: "show me the inbound arcs into JFK"
-curl -sX POST http://127.0.0.1:18890/api/map/arcs \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/arcs \
      -H 'Content-Type: application/json' \
      -d '{"airport":"JFK","radius_km":80}'
 ```
@@ -279,7 +348,7 @@ the map never moved").
 
 ```bash
 # user: "find UAL108 and track it on the map"
-curl -sX POST http://127.0.0.1:18890/api/map/track \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/track \
      -H 'Content-Type: application/json' \
      -d '{"flight":"UAL108","zoom":10,"pitch":45}'
 # → {"ok":true,"delivered":1,"flight":{"id":"A2CA5D","callsign":"UAL108",
@@ -302,7 +371,7 @@ and time out the chat turn — never do that).
 #    auto-applies climb-phase + heading-toward-arriving filters,
 #    and (because both departing and arriving were given) confirms
 #    the route against adsbdb in parallel for the top candidates.
-curl -s "http://127.0.0.1:18890/api/flights/find?departing=IAD&arriving=TPA&limit=5"
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/flights/find?departing=IAD&arriving=TPA&limit=5"
 # → {"ok":true,"count":1,"filters":{...},
 #    "flights":[{"id":"a2ca5d","callsign":"UAL108","lat":...,"lon":...,
 #                "alt_m":5097,"vrate_mps":12.3,"heading":188,
@@ -315,7 +384,7 @@ curl -s "http://127.0.0.1:18890/api/flights/find?departing=IAD&arriving=TPA&limi
 #    lowest_alt, fastest_climb, aligned.)
 
 # 3. TRACK — pass the resolved id (or callsign) to /api/map/track.
-curl -sX POST http://127.0.0.1:18890/api/map/track \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/track \
      -H 'Content-Type: application/json' \
      -d '{"flight":"a2ca5d","zoom":10,"pitch":45}'
 ```
@@ -359,6 +428,12 @@ above (with `confirm_route=true`) does it server-side, capped at 20
 in parallel, with caching.
 
 ### Route confirmation can fail — read `route_match` before claiming
+
+> **Feed caveat:** the OpenSky tiers below (`confirmed-opensky`,
+> `wrong-airport-opensky`, `opensky_origin`) only fire when the active feed
+> is `opensky`. On the **default `community` feed** the pipeline degrades to
+> the adsbdb (`confirmed`) and geometric tiers — plan your captions for
+> those. See "Live data feed / multiple providers" above.
 
 `/api/flights/find` runs a layered confirmation pipeline against TWO
 independent upstreams in parallel:
@@ -432,19 +507,19 @@ the right tool:
 
 # 1. Resolve the callsign to an icao24 by scanning the live state vectors.
 #    Callsigns are space-padded by OpenSky and case-insensitive.
-ICAO24=$(curl -s "http://127.0.0.1:18890/api/flights" \
+ICAO24=$(curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/flights" \
   | python3 -c "import sys, json; r=json.load(sys.stdin)['flights']; \
                 print(next((f['id'] for f in r if (f.get('callsign') or '').strip().upper()=='UAL123'), ''))")
 
 # 2. Pull the recent flight summary (origin + destination + timing).
-curl -s "http://127.0.0.1:18890/api/flight/$ICAO24"
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/flight/$ICAO24"
 
 # 3. (Optional) pull the waypoint track for "where it has been".
-curl -s "http://127.0.0.1:18890/api/flight/$ICAO24/track?time=0"
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/flight/$ICAO24/track?time=0"
 
 # 4. (Optional) put it on the map — but if the user asked you to
 #    "track" or "follow" the plane, use /api/map/track above instead.
-curl -sX POST http://127.0.0.1:18890/api/map/highlight \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/highlight \
      -H 'Content-Type: application/json' \
      -d "{\"flight\":\"$ICAO24\"}"
 ```
@@ -509,7 +584,7 @@ from `state.colorMode`; `POST /api/map/color` is the only handle.
 
 ```bash
 # user: "color the planes by altitude"
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -H 'Content-Type: application/json' \
      -d '{"mode":"altitude"}'
 # THEN reply: "Switched to the altitude preset. Lower-altitude
@@ -517,17 +592,17 @@ curl -sX POST http://127.0.0.1:18890/api/map/color \
 # deep saturated green at FL400+." (Match the actual palette.)
 
 # user: "show me who's climbing or descending"
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -d '{"mode":"vrate"}' -H 'Content-Type: application/json'
 
 # user: "any emergencies right now?"
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -d '{"mode":"squawk"}' -H 'Content-Type: application/json'
 # Then read /api/flights and surface any flight whose squawk is
 # 7500 (hijack), 7600 (radio fail), or 7700 (general emergency).
 
 # user: "go back to normal"
-curl -sX POST http://127.0.0.1:18890/api/map/color \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/color \
      -d '{"mode":"phase"}' -H 'Content-Type: application/json'
 ```
 
@@ -572,13 +647,13 @@ across any subset:
 
 ```bash
 # what's at or near KIAD? (default datasets: sua,tfrs,runways)
-curl -s "http://127.0.0.1:18890/api/airspace/lookup?lat=38.94&lon=-77.46&radius_km=80"
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/airspace/lookup?lat=38.94&lon=-77.46&radius_km=80"
 
 # include obstacles + taxiways + ATS routes too
-curl -s "http://127.0.0.1:18890/api/airspace/lookup?lat=38.94&lon=-77.46&radius_km=20&datasets=sua,tfrs,runways,taxiways,obstacles,ats"
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/airspace/lookup?lat=38.94&lon=-77.46&radius_km=20&datasets=sua,tfrs,runways,taxiways,obstacles,ats"
 
 # does the user want to see SUAs while you analyse them?
-curl -sX POST http://127.0.0.1:18890/api/map/layer \
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/layer \
      -H 'Content-Type: application/json' \
      -d '{"layer":"sua","visible":true}'
 ```
@@ -630,12 +705,12 @@ Four small data feeds make the chart actually useful for live operations:
 
 ```bash
 # Where is it currently IFR/LIFR in the Northeast?
-curl -s "http://127.0.0.1:18890/api/weather/metar?bbox=-80,38,-66,46" \
+curl --noproxy 127.0.0.1 -s "http://127.0.0.1:18890/api/weather/metar?bbox=-80,38,-66,46" \
   | python3 -c "import sys,json; r=json.load(sys.stdin)['stations']; \
                 print([s['station'] for s in r if s['flt_cat'] in ('IFR','LIFR')])"
 
 # Show the layer on the map for the user
-curl -sX POST http://127.0.0.1:18890/api/map/layer -d '{"layer":"metar","visible":true}' -H 'Content-Type: application/json'
+curl --noproxy 127.0.0.1 -sX POST http://127.0.0.1:18890/api/map/layer -d '{"layer":"metar","visible":true}' -H 'Content-Type: application/json'
 ```
 
 `flt_cat` is one of `VFR / MVFR / IFR / LIFR`. Each station record
@@ -653,10 +728,10 @@ flow-control orders, and is unable to detect an active GDP.
 
 ```bash
 # Anything happening right now?
-curl -s http://127.0.0.1:18890/api/nas/status | jq '.by_severity, .events | length'
+curl --noproxy 127.0.0.1 -s http://127.0.0.1:18890/api/nas/status | jq '.by_severity, .events | length'
 
 # Per-airport: "is JFK delayed?"
-curl -s http://127.0.0.1:18890/api/nas/airport/JFK
+curl --noproxy 127.0.0.1 -s http://127.0.0.1:18890/api/nas/airport/JFK
 ```
 
 `severity` ranks `info < advisory < delay < ground_stop < closure`. A
@@ -671,10 +746,10 @@ not a sign the upstream is broken.
 
 ```bash
 # user: "who flies a8ae7e?"
-curl -s http://127.0.0.1:18890/api/registry/a8ae7e
+curl --noproxy 127.0.0.1 -s http://127.0.0.1:18890/api/registry/a8ae7e
 
 # user: "where is UAL123 going?"
-curl -s http://127.0.0.1:18890/api/route/UAL123
+curl --noproxy 127.0.0.1 -s http://127.0.0.1:18890/api/route/UAL123
 ```
 
 `/api/registry` returns registration (e.g. N12345), manufacturer,

@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
   <title>NemoClaw FlightOps · Agent-based Airspace Analysis</title>
-  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="alternate icon" href="/static/favicon.svg" />
-  <link rel="mask-icon" href="/static/favicon.svg" color="#76B900" />
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=2" />
+  <link rel="alternate icon" href="/static/favicon.svg?v=2" />
+  <link rel="mask-icon" href="/static/favicon.svg?v=2" color="#76B900" />
   <meta name="theme-color" content="#76B900" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -98,6 +98,13 @@
 
         <div class="tab-panel" id="tab-layers" role="tabpanel" hidden>
           <label class="toggle"><input type="checkbox" id="layer-flights" checked /><span>Live aircraft</span></label>
+          <div class="flight-source" id="flight-source-wrap">
+            <div class="fs-row">
+              <label class="fs-label" for="flight-source">Data feed</label>
+              <select class="fs-select" id="flight-source" aria-describedby="flight-source-note"></select>
+            </div>
+            <div class="fs-note" id="flight-source-note" role="status" aria-live="polite"></div>
+          </div>
           <label class="toggle"><input type="checkbox" id="layer-airports" checked /><span>Airports</span></label>
           <label class="toggle"><input type="checkbox" id="layer-paths" /><span>Flight paths <em>(zoom in)</em></span></label>
           <label class="toggle"><input type="checkbox" id="layer-arcs" /><span>Inbound arcs</span></label>
@@ -418,6 +425,6 @@
   <script src="https://unpkg.com/deck.gl@9.0.38/dist.min.js"></script>
   <!-- @deck.gl/extensions adds PathStyleExtension (dashed lines) onto window.deck. -->
   <script src="https://unpkg.com/@deck.gl/extensions@9.0.38/dist.min.js"></script>
-  <script type="module" src="/static/app.js?v=46"></script>
+  <script type="module" src="/static/app.js?v=47"></script>
 </body>
 </html>

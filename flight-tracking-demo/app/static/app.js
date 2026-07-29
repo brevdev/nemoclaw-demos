@@ -54,6 +54,17 @@ const state = {
   // intent here and re-try it from `ingestFlights` once the post-flyTo
   // poll loads the plane in. {target: lowercase id-or-callsign, expiresAt}.
   pendingHighlight: null,
+  // Live-aircraft data feed chosen in the layer panel's source sub-selector.
+  // Forwarded to /api/flights as ?provider=…; the host proxy resolves it to
+  // OpenSky or a community ADS-B aggregator. Persisted in localStorage.
+  flightSource: (() => {
+    try { return localStorage.getItem('flightSource') || 'community'; }
+    catch { return 'community'; }
+  })(),
+  // Live-feed metadata reported by the host proxy on each pump: the source
+  // actually served, and whether an OpenSky→community fallback kicked in.
+  feedServed: null,
+  feedFallback: false,
   layerVisibility: {
     flights: true,
     airports: true,
@@ -134,8 +145,11 @@ const state = {
     nextRefresh: 0,        // performance.now() — driven by nasTick()
   },
   // Current map zoom (cached so layers can size themselves without
-  // calling map.getZoom() repeatedly each animation tick).
-  zoom: 3.4,
+  // calling map.getZoom() repeatedly each animation tick). Default is a
+  // regional zoom (not the whole continent) so the community feed's tiled
+  // 250 nm queries densely cover the view — a full-US zoom-out spreads the
+  // tile budget too thin and leaves gaps between plane clusters.
+  zoom: 5.0,
   // 0..1 sine-driven phase used to throb hazardous-airspace fills and the
   // ATS-route halo. Updated every animate() tick; layers consume it via
   // their `opacity` prop, which is cheap (no per-feature accessor recompute).
@@ -462,7 +476,7 @@ function initMap() {
     container: 'map',
     style: BASE_STYLE,
     center: [-95, 38],
-    zoom: 3.4,
+    zoom: 5.0,
     pitch: 0,
     bearing: 0,
     // MapLibre's default maxPitch is 60°. 85° is the upper safe limit
@@ -2916,11 +2930,18 @@ async function pump({ snapshot = false } = {}) {
     const bboxStr = currentBbox();
     const airportQuery = airportsQueryForZoom(state.map.getZoom());
     const [flightsRes, airportsRes] = await Promise.all([
-      fetchOrThrow(`/api/flights?bbox=${bboxStr}`),
+      fetchOrThrow(`/api/flights?bbox=${bboxStr}&provider=${encodeURIComponent(state.flightSource)}`),
       fetchOrThrow(`/api/airports?bbox=${bboxStr}&${airportQuery}`),
     ]);
 
     ingestFlights(flightsRes.flights || []);
+    // Relay the source the host proxy actually served. If OpenSky was
+    // requested but is blackholed, the proxy falls back to community and
+    // sets flightsRes.fallback — reflect that in the feed note.
+    const wasFallback = state.feedFallback;
+    state.feedServed = flightsRes.source || null;
+    state.feedFallback = Boolean(flightsRes.fallback);
+    if (state.feedFallback !== wasFallback) renderFlightSourceNote();
     state.airportsInView = airportsRes.airports || [];
     state.airportsTruncated = Boolean(airportsRes.truncated);
 
@@ -3247,9 +3268,126 @@ function wireLiveControls() {
 
 // ── Layer toggles ────────────────────────────────────────────────────────
 
+// ── Live-aircraft data feed selector ─────────────────────────────────────
+// Capability copy per source group. Keyed by the `group` field from
+// /api/sources so all three community feeds share one note.
+const FLIGHT_SOURCE_CAPS = {
+  community: {
+    lines: [
+      ['ok', 'Live positions, tracking & follow'],
+      ['ok', 'Live trail (builds as you watch)'],
+      ['ok', 'Origin → destination (via callsign)'],
+      ['no', 'No pre-built track history'],
+    ],
+    warn: 'No credentials needed · works on cloud/VM.',
+  },
+  opensky: {
+    lines: [
+      ['ok', 'Live positions, tracking & follow'],
+      ['ok', 'Live trail + pre-built track history'],
+      ['ok', 'Origin → destination (via icao24)'],
+      ['no', 'Needs OpenSky credentials'],
+    ],
+    warn: 'Blocked from cloud/VM IPs — use only on a non-cloud host.',
+  },
+};
+
+let FLIGHT_SOURCE_GROUPS = { community: 'community', opensky: 'opensky' };
+
+function renderFlightSourceNote() {
+  const el = document.getElementById('flight-source-note');
+  if (!el) return;
+  const group = FLIGHT_SOURCE_GROUPS[state.flightSource] || 'community';
+  const caps = FLIGHT_SOURCE_CAPS[group] || FLIGHT_SOURCE_CAPS.community;
+  const rows = caps.lines
+    .map(([k, txt]) => `<span class="fs-cap"><span class="${k}">${k === 'ok' ? '✓' : '✗'}</span> ${txt}</span>`)
+    .join('<br/>');
+  // When OpenSky is selected but blackholed from this cloud IP, the host
+  // proxy transparently serves the community feed and tags the response.
+  // Surface that so the map reads "OpenSky unavailable — community" rather
+  // than looking broken.
+  const fallbackBanner = state.feedFallback
+    ? `<span class="fs-fallback">⚠ OpenSky unavailable from this host — showing community feed`
+      + `${state.feedServed ? ` (${state.feedServed})` : ''}.</span>`
+    : '';
+  el.innerHTML = `${fallbackBanner}${rows}<span class="fs-warn">${caps.warn}</span>`;
+}
+
+async function initFlightSource() {
+  const sel = document.getElementById('flight-source');
+  const wrap = document.getElementById('flight-source-wrap');
+  if (!sel) return;
+
+  let sources = [
+    { id: 'community', label: 'Community · auto', group: 'community' },
+    { id: 'adsb.fi', label: 'adsb.fi', group: 'community' },
+    { id: 'airplanes.live', label: 'airplanes.live', group: 'community' },
+    { id: 'adsb.lol', label: 'adsb.lol', group: 'community' },
+    { id: 'opensky', label: 'OpenSky', group: 'opensky' },
+  ];
+  try {
+    const res = await fetch('/api/sources');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data.sources) && data.sources.length) sources = data.sources;
+    }
+  } catch { /* keep the built-in list */ }
+
+  FLIGHT_SOURCE_GROUPS = {};
+  sel.innerHTML = '';
+  for (const s of sources) {
+    FLIGHT_SOURCE_GROUPS[s.id] = s.group || 'community';
+    const opt = document.createElement('option');
+    opt.value = s.id;
+    opt.textContent = s.label || s.id;
+    if (s.note) opt.title = s.note;
+    sel.appendChild(opt);
+  }
+  if (!FLIGHT_SOURCE_GROUPS[state.flightSource]) state.flightSource = 'community';
+  sel.value = state.flightSource;
+  renderFlightSourceNote();
+
+  // User picked a feed from the panel → apply locally AND tell the server
+  // so the agent's analyse/find/track reads use the same feed (best-effort).
+  sel.addEventListener('change', (e) => {
+    applyFlightSource(e.target.value, { announce: true });
+    fetch('/api/map/source', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: e.target.value }),
+    }).catch(() => { /* map still works locally even if this fails */ });
+  });
+
+  if (wrap) wrap.classList.toggle('is-disabled', !state.layerVisibility.flights);
+}
+
+// Apply a live-feed selection (from the panel OR an agent broadcast):
+// update state, the <select>, the capability note, drop the old feed's
+// cached planes, and refetch immediately.
+function applyFlightSource(id, { announce = false } = {}) {
+  if (!FLIGHT_SOURCE_GROUPS[id]) return false;
+  const changed = state.flightSource !== id;
+  state.flightSource = id;
+  try { localStorage.setItem('flightSource', id); } catch { /* ignore */ }
+  const sel = document.getElementById('flight-source');
+  if (sel && sel.value !== id) sel.value = id;
+  renderFlightSourceNote();
+  state.flights.clear();
+  state.flightHistory.clear();
+  schedulePump({ force: true });
+  if (announce && changed) {
+    const label = (sel && sel.options[sel.selectedIndex]?.text) || id;
+    toast(`Live feed → ${label}`);
+  }
+  return changed;
+}
+
 function wireLayerToggles() {
+  initFlightSource();
   document.getElementById('layer-flights').addEventListener('change', (e) => {
     state.layerVisibility.flights = e.target.checked;
+    const wrap = document.getElementById('flight-source-wrap');
+    if (wrap) wrap.classList.toggle('is-disabled', !e.target.checked);
     refreshLayers();
   });
   document.getElementById('layer-airports').addEventListener('change', (e) => {
@@ -4159,6 +4297,18 @@ function handleBusMessage(msg) {
       if (!ok) toast(`Unknown color mode: ${msg.mode}`);
       break;
     }
+    case 'source': {
+      // The chat skill switched the live feed via POST /api/map/source,
+      // which broadcasts {type:'source', id:'<feed>'}. Mirror it in the
+      // panel selector + capability note so the map the operator sees
+      // matches what the agent is analysing.
+      if (msg.id && !applyFlightSource(msg.id, { announce: true })) {
+        // Already on that feed — still surface the note in case the
+        // capability text is what the user asked about.
+        renderFlightSourceNote();
+      }
+      break;
+    }
     case 'highlight': {
       const target = (msg.flight || '').toLowerCase();
       if (tryHighlightTarget(target)) break;
@@ -4475,7 +4625,32 @@ syncChatToggleUI();
 // tool-result / thought card. We try to extract the most useful
 // fragment (the URL hit by curl, the python file body's first line,
 // etc.) so the user can scan the trace without expanding everything.
+// Update the live "Agent working…" status line with a present-tense
+// label for the step currently running. Shown regardless of the trace
+// toggle so the turn always feels alive during the model's think time.
+function setWorkingStatus(contentEl, label, elapsedS) {
+  if (!contentEl) return;
+  const safe = String(label || 'Agent working').replace(/[&<>]/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]
+  ));
+  // A live elapsed counter is what turns a frozen-looking "Agent
+  // working…" into something that visibly ticks. Since openclaw's CLI
+  // has no token-stream mode (only batch --json) there are long silent
+  // stretches while the model thinks BEFORE its first tool call and
+  // while it composes the final reply — those are exactly when the UI
+  // used to look hung. The counter proves the turn is still alive even
+  // when no new progress step has fired yet.
+  const clock = (typeof elapsedS === 'number' && elapsedS >= 1)
+    ? ` <span class="working-elapsed">${elapsedS}s</span>`
+    : '';
+  contentEl.innerHTML =
+    `${safe}${clock} <span class="thinking-dots"><span></span><span></span><span></span></span>`;
+}
+
 function summariseTraceItem(item) {
+  if (item.kind === 'progress') {
+    return item.label || item.command || 'step';
+  }
   if (item.kind === 'tool_call') {
     const cmd = (item.command || '').trim();
     if (cmd) {
@@ -4522,6 +4697,9 @@ function appendTraceCard(wrap, e) {
   } else if (e.kind === 'thought') {
     cls += ' trace-thought';  tag = 'thinking';
     body = e.text || '';
+  } else if (e.kind === 'progress') {
+    cls += ' trace-progress'; tag = 'step';
+    body = e.command || '';
   } else {
     return null;
   }
@@ -4556,11 +4734,20 @@ function appendTraceCard(wrap, e) {
 // can't retro-render past events; that's an acceptable trade-off.
 function shouldShowEvent(e) {
   if (!e) return false;
+  // `progress` steps are the synthesised, always-clean "Centering the
+  // map… / Analysing traffic around IAD…" one-liners derived from the
+  // agent's own loopback tool hits. They are the single best cue that
+  // the turn is alive and *making progress* (not just "working"), so we
+  // ALWAYS render them as a live step trail — regardless of the Tool
+  // calls toggle. The bulky raw tool_call/tool_result/planning cards
+  // (raw curl JSON) stay behind the toggle to keep the default demo clean.
+  if (e.kind === 'progress') return true;
   // Planning narration is part of the agent's "decide what to call"
   // step, so it lives under the same Tool calls toggle. Surfacing
   // them together gives the user a coherent "plan → call → result"
   // story for each step.
-  if (e.kind === 'tool_call' || e.kind === 'tool_result' || e.kind === 'planning') {
+  if (e.kind === 'tool_call' || e.kind === 'tool_result'
+      || e.kind === 'planning') {
     return chatTrace.showTools;
   }
   return false;
@@ -4594,8 +4781,23 @@ elChatForm.addEventListener('submit', async (e) => {
   const traceWrap = document.createElement('div');
   traceWrap.className = 'msg-trace';
   bubble.insertBefore(traceWrap, content);
-  content.innerHTML =
-    'Agent working <span class="thinking-dots"><span></span><span></span><span></span></span>';
+
+  // Live status: the current present-tense label + a ticking elapsed
+  // counter. `workingLabel` is updated in place as `progress` events
+  // arrive; the 1 s heartbeat re-renders it with the running clock so
+  // the bubble never looks frozen during the model's silent think-time
+  // (openclaw has no token stream — see setWorkingStatus).
+  const turnStart = performance.now();
+  let workingLabel = 'Agent working';
+  const renderWorking = () =>
+    setWorkingStatus(content, workingLabel,
+      Math.floor((performance.now() - turnStart) / 1000));
+  renderWorking();
+  const heartbeat = setInterval(renderWorking, 1000);
+  let heartbeatStopped = false;
+  const stopHeartbeat = () => {
+    if (!heartbeatStopped) { clearInterval(heartbeat); heartbeatStopped = true; }
+  };
 
   // Track the latest tool_call card by its call_id so when the
   // matching tool_result arrives we can dock it visually beneath
@@ -4645,6 +4847,13 @@ elChatForm.addEventListener('submit', async (e) => {
         try { msg = JSON.parse(line); }
         catch (_e) { continue; }
         if (msg.type === 'event') {
+          // Progress events (synthesised from the agent's own loopback
+          // tool calls) drive the live status line ALWAYS — even with
+          // the trace toggle off — so the turn never looks frozen.
+          if (msg.kind === 'progress') {
+            workingLabel = msg.label || workingLabel;
+            renderWorking();
+          }
           if (shouldShowEvent(msg)) {
             const card = appendTraceCard(traceWrap, msg);
             if (msg.kind === 'tool_call' && msg.call_id && card) {
@@ -4654,13 +4863,16 @@ elChatForm.addEventListener('submit', async (e) => {
           }
         } else if (msg.type === 'done') {
           finalDone = msg;
+          stopHeartbeat();
           break streamLoop;
         } else if (msg.type === 'error') {
           finalErr = msg.error || 'Agent error';
+          stopHeartbeat();
           break streamLoop;
         }
       }
     }
+    stopHeartbeat();
 
     if (finalErr) {
       content.textContent = `Agent error: ${finalErr.slice(0, 320)}`;
@@ -4681,6 +4893,7 @@ elChatForm.addEventListener('submit', async (e) => {
     bubble.remove();
     appendMessage('bot', `Network error talking to OpenClaw: ${err.message}`);
   } finally {
+    stopHeartbeat();
     elChatInput.disabled = false;
     elChatInput.focus();
   }
